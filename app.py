@@ -13,6 +13,8 @@ from flask_login import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import requests as http_requests
+
 load_dotenv()
 
 # ============================================================
@@ -24,11 +26,18 @@ app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-only-change-me")
 app.config["SITE_NAME"] = os.getenv("SITE_NAME", "Рядом")
 app.config["SITE_CITY"] = os.getenv("SITE_CITY", "Москва")
 app.config["SITE_URL"] = os.getenv("SITE_URL", "http://127.0.0.1:5000").rstrip("/")
-
-# ИЗМЕНЕНИЕ 1: Используем /tmp для базы данных, так как Vercel запрещает запись в корень
-app.config["DATABASE"] = "/tmp/ryadom.db"
-
+app.config["DATABASE"] = os.path.join(app.root_path, "ryadom.db")
 app.config["YA_METRICA_ID"] = os.getenv("YA_METRICA_ID", "")
+
+# ============================================================
+# OPENROUTER CONFIG
+# ============================================================
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+
+OPENROUTER_FREE_MODELS = [
+    "nvidia/nemotron-3.5-super-vl:free",
+]
 
 # ============================================================
 # LOGIN MANAGER
@@ -37,6 +46,7 @@ login_manager = LoginManager(app)
 login_manager.login_view = "login"
 login_manager.login_message = "Войдите, чтобы продолжить"
 login_manager.login_message_category = "info"
+
 
 # ============================================================
 # DATABASE HELPERS
@@ -232,7 +242,6 @@ def init_db():
              68),
             ("org-custom", "organization", "Индивидуальный пакет", "Составляется под семью", 100000, "усл.", 4.7, 15),
         ]
-        
         # Сид тестовых пользователей (если пусто)
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
             conn.executemany(
@@ -244,7 +253,6 @@ def init_db():
                 ]
             )
             conn.commit()
-            
         conn.executemany(
             "INSERT INTO services (slug, category, title, description, price, unit, rating, reviews_count) "
             "VALUES (?,?,?,?,?,?,?,?)",
@@ -253,6 +261,60 @@ def init_db():
         conn.commit()
     conn.close()
 
+
+# ============================================================
+# OPENROUTER HELPER
+# ============================================================
+def ask_openrouter(question: str) -> str:
+    """
+    Вызывает OpenRouter с бесплатными моделями и включенным reasoning.
+    """
+    if not OPENROUTER_API_KEY:
+        raise RuntimeError("OPENROUTER_API_KEY не задан в .env")
+
+    headers = {
+        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": app.config["SITE_URL"],
+    }
+
+    payload = {
+        "model": "nvidia/nemotron-3.5-super-vl:free",  # Указываем конкретную модель
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "Ты — вежливый ИИ-ассистент сервиса «Рядом». "
+                    "Помогаешь разобраться в порядке действий и подготовке документов. "
+                    "Отвечай кратко (до 150 слов), по делу, на русском языке. "
+                    "Не давай медицинских и юридических заключений — советуй обратиться к специалисту."
+                ),
+            },
+            {"role": "user", "content": question},
+        ],
+        "max_tokens": 1000,  # Чуть увеличим, так как reasoning тратит токены на "размышления"
+        "reasoning": {"enabled": True}  # ВКЛЮЧАЕМ РЕЖИМ РАССУЖДЕНИЯ
+    }
+
+    try:
+        resp = http_requests.post(OPENROUTER_URL, headers=headers, json=payload, timeout=90)
+    except http_requests.exceptions.Timeout:
+        raise RuntimeError("ИИ слишком долго думает, попробуйте ещё раз")
+    except http_requests.exceptions.RequestException as e:
+        raise RuntimeError(f"Сетевая ошибка при обращении к ИИ: {e}")
+
+    if resp.status_code == 429:
+        raise RuntimeError("Слишком много запросов к ИИ, попробуйте через минуту")
+        
+    data = resp.json()
+    
+    if resp.status_code != 200 or "choices" not in data:
+        err = data.get("error") or {}
+        msg = err.get("message") if isinstance(err, dict) else str(err)
+        raise RuntimeError(msg or "AI временно недоступен")
+
+    # Возвращаем только текст ответа
+    return data["choices"][0]["message"]["content"].strip()
 
 # ============================================================
 # USER MODEL
@@ -276,7 +338,7 @@ def load_user(user_id):
 
 
 # ============================================================
-# LEGACY DATA: CATEGORIES & ARTICLES (для старых шаблонов)
+# LEGACY DATA
 # ============================================================
 CATEGORIES = {
     "organization": {
@@ -438,7 +500,7 @@ def profile():
 
 
 # ============================================================
-# CATALOG WITH PRICES & RATINGS
+# CATALOG
 # ============================================================
 @app.route("/catalog")
 def catalog():
@@ -446,11 +508,8 @@ def catalog():
     sort = request.args.get("sort", "rating")
 
     conn = get_db()
-
-    # ВСЕ услуги (для счётчиков в сайдбаре)
     all_services = conn.execute("SELECT * FROM services WHERE active = 1").fetchall()
 
-    # Отфильтрованные (для отображения)
     if category and category != "all":
         query = "SELECT * FROM services WHERE category = ? AND active = 1"
         params = (category,)
@@ -458,7 +517,6 @@ def catalog():
         query = "SELECT * FROM services WHERE active = 1"
         params = ()
 
-    # Сортировка
     if sort == "price_asc":
         query += " ORDER BY price ASC"
     elif sort == "price_desc":
@@ -475,6 +533,7 @@ def catalog():
         all_services=all_services,
         current_category=category
     )
+
 
 @app.route("/service/<slug>")
 def service_detail(slug):
@@ -522,7 +581,7 @@ def add_review(service_id):
 
 
 # ============================================================
-# CART / CALCULATOR
+# CART
 # ============================================================
 @app.route("/add_to_cart/<slug>", methods=["POST"])
 def add_to_cart(slug):
@@ -609,22 +668,49 @@ def checkout():
 
 
 # ============================================================
-# AI ASSISTANT PAGE (stub)
+# AI ASSISTANT
 # ============================================================
 @app.route("/ai-assistant", methods=["GET", "POST"])
 def ai_assistant():
     messages = []
+
     if request.method == "POST":
         question = request.form.get("question", "").strip()
         if question:
             conn = get_db()
-            conn.execute(
+
+            # 1) сохраняем вопрос
+            cur = conn.execute(
                 "INSERT INTO ai_messages (user_id, question) VALUES (?,?)",
                 (current_user.id if current_user.is_authenticated else None, question)
             )
+            msg_id = cur.lastrowid
             conn.commit()
-            conn.close()
-            flash("Ваш вопрос отправлен. Оператор ответит в течение 2 часов.", "info")
+
+            # 2) спрашиваем OpenRouter
+            ai_answer = None
+            ai_error = None
+            try:
+                ai_answer = ask_openrouter(question)
+            except Exception as e:
+                ai_error = str(e)
+
+            # 3) сохраняем ответ
+            if ai_answer:
+                conn.execute(
+                    "UPDATE ai_messages SET answer = ? WHERE id = ?",
+                    (ai_answer, msg_id)
+                )
+                conn.commit()
+                conn.close()
+                flash("ИИ ответил. Оператор при необходимости уточнит.", "info")
+            else:
+                conn.close()
+                flash(
+                    f"ИИ временно недоступен ({ai_error}). Оператор ответит в течение 2 часов.",
+                    "error"
+                )
+
             return redirect(url_for("ai_assistant"))
 
     if current_user.is_authenticated:
@@ -634,11 +720,38 @@ def ai_assistant():
             (current_user.id,)
         ).fetchall()
         conn.close()
+
     return render_template("ai_assistant.html", messages=messages)
 
 
+@app.route("/api/ai/ask", methods=["POST"])
+def api_ai_ask():
+    """JSON-эндпоинт для AJAX-кнопки «Спросить ИИ»."""
+    data = request.get_json(silent=True) or {}
+    question = (data.get("question") or "").strip()
+    if not question:
+        return jsonify({"error": "Пустой вопрос"}), 400
+
+    try:
+        answer = ask_openrouter(question)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+    # сохраняем вопрос+ответ, если пользователь залогинен
+    if current_user.is_authenticated:
+        conn = get_db()
+        conn.execute(
+            "INSERT INTO ai_messages (user_id, question, answer) VALUES (?,?,?)",
+            (current_user.id, question, answer)
+        )
+        conn.commit()
+        conn.close()
+
+    return jsonify({"answer": answer})
+
+
 # ============================================================
-# LEGACY ROUTES (для старых шаблонов)
+# LEGACY ROUTES
 # ============================================================
 @app.route("/guides")
 def guides():
@@ -771,6 +884,7 @@ def health():
         "city": app.config["SITE_CITY"],
         "mode": "mvp",
         "database": True,
+        "ai_configured": bool(OPENROUTER_API_KEY),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }), 200
 
@@ -778,13 +892,9 @@ def health():
 # ============================================================
 # INIT
 # ============================================================
-# ИЗМЕНЕНИЕ 2: Проверяем, существует ли база, прежде чем создавать её
 with app.app_context():
-    if not os.path.exists(app.config["DATABASE"]):
-        init_db()
+    init_db()
 
-# Обязательная строка для корректной работы Vercel
-application = app
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=int(os.getenv("PORT", "5000")), debug=True)
