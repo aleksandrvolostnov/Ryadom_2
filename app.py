@@ -24,7 +24,10 @@ app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-only-change-me")
 app.config["SITE_NAME"] = os.getenv("SITE_NAME", "Рядом")
 app.config["SITE_CITY"] = os.getenv("SITE_CITY", "Москва")
 app.config["SITE_URL"] = os.getenv("SITE_URL", "http://127.0.0.1:5000").rstrip("/")
-app.config["DATABASE"] = os.path.join(app.root_path, "ryadom.db")
+
+# ИЗМЕНЕНИЕ 1: Используем /tmp для базы данных, так как Vercel запрещает запись в корень
+app.config["DATABASE"] = "/tmp/ryadom.db"
+
 app.config["YA_METRICA_ID"] = os.getenv("YA_METRICA_ID", "")
 
 # ============================================================
@@ -229,9 +232,9 @@ def init_db():
              68),
             ("org-custom", "organization", "Индивидуальный пакет", "Составляется под семью", 100000, "усл.", 4.7, 15),
         ]
+        
         # Сид тестовых пользователей (если пусто)
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
-            from werkzeug.security import generate_password_hash
             conn.executemany(
                 "INSERT INTO users (email, password_hash, name, phone, role) VALUES (?,?,?,?,?)",
                 [
@@ -241,6 +244,7 @@ def init_db():
                 ]
             )
             conn.commit()
+            
         conn.executemany(
             "INSERT INTO services (slug, category, title, description, price, unit, rating, reviews_count) "
             "VALUES (?,?,?,?,?,?,?,?)",
@@ -774,9 +778,13 @@ def health():
 # ============================================================
 # INIT
 # ============================================================
+# ИЗМЕНЕНИЕ 2: Проверяем, существует ли база, прежде чем создавать её
 with app.app_context():
-    init_db()
+    if not os.path.exists(app.config["DATABASE"]):
+        init_db()
 
+# Обязательная строка для корректной работы Vercel
+application = app
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=int(os.getenv("PORT", "5000")), debug=True)
