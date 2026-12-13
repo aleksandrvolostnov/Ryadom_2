@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}Админ-панель — {{ site_name }}{% endblock %}
+{% block content %}
+<div class="container" style="padding-top: 30px; padding-bottom: 50px;">
+    <div class="page-hero">
+        <p class="eyebrow">Управление</p>
+        <h1>Админ-панель</h1>
+        <p class="lead">Здесь отображаются все заполненные формы: заявки, заказы, вопросы к ИИ и зарегистрированные пользователи.</p>
+    </div>
+
+    <!-- 1. КОНСУЛЬТАЦИИ -->
+    <section class="section">
+        <div class="section-heading">
+            <h2>📞 Заявки на консультацию ({{ consultations|length }})</h2>
+        </div>
+        <div class="content-section" style="overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                <thead>
+                    <tr style="border-bottom: 2px solid var(--sage-300);">
+                        <th style="padding: 10px;">Дата</th>
+                        <th style="padding: 10px;">Имя</th>
+                        <th style="padding: 10px;">Телефон</th>
+                        <th style="padding: 10px;">Сообщение</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for c in consultations %}
+                    <tr style="border-bottom: 1px solid #eee;">
+                        <td style="padding: 10px; white-space: nowrap;">{{ c.created_at }}</td>
+                        <td style="padding: 10px;"><strong>{{ c.name }}</strong></td>
+                        <td style="padding: 10px;"><a href="tel:{{ c.phone }}">{{ c.phone }}</a></td>
+                        <td style="padding: 10px;">{{ c.message or "—" }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" style="padding: 10px;">Заявок пока нет.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- 2. ВОПРОСЫ К ИИ -->
+    <section class="section">
+        <div class="section-heading">
+            <h2>🤖 История ИИ-ассистента ({{ ai_messages|length }})</h2>
+        </div>
+        <div class="content-section" style="overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                <thead>
+                    <tr style="border-bottom: 2px solid var(--sage-300);">
+                        <th style="padding: 10px;">Дата</th>
+                        <th style="padding: 10px;">ID Юзера</th>
+                        <th style="padding: 10px;">Вопрос</th>
+                        <th style="padding: 10px;">Ответ ИИ</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for m in ai_messages %}
+                    <tr style="border-bottom: 1px solid #eee;">
+                        <td style="padding: 10px; white-space: nowrap;">{{ m.created_at }}</td>
+                        <td style="padding: 10px;">{{ m.user_id or "Аноним" }}</td>
+                        <td style="padding: 10px;">{{ m.question }}</td>
+                        <td style="padding: 10px; font-size: 0.9em; color: #555; max-width: 400px;">
+                            {% if m.answer %}
+                                {{ m.answer }}
+                            {% else %}
+                                <span style="color: #b00020;">Ожидает ответа</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" style="padding: 10px;">Вопросов пока нет.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- 3. ЗАКАЗЫ -->
+    <section class="section">
+        <div class="section-heading">
+            <h2>🛒 Оформленные заказы ({{ orders|length }})</h2>
+        </div>
+        <div class="content-section" style="overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                <thead>
+                    <tr style="border-bottom: 2px solid var(--sage-300);">
+                        <th style="padding: 10px;">ID / Дата</th>
+                        <th style="padding: 10px;">ID Юзера</th>
+                        <th style="padding: 10px;">Сумма</th>
+                        <th style="padding: 10px;">Статус</th>
+                        <th style="padding: 10px;">Комментарий</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for o in orders %}
+                    <tr style="border-bottom: 1px solid #eee;">
+                        <td style="padding: 10px; white-space: nowrap;">
+                            <strong>#{{ o.id }}</strong><br>
+                            <small>{{ o.created_at }}</small>
+                        </td>
+                        <td style="padding: 10px;">{{ o.user_id }}</td>
+                        <td style="padding: 10px;">{{ o.total }} ₽</td>
+                        <td style="padding: 10px;"><span style="background: #eee; padding: 2px 6px; border-radius: 4px;">{{ o.status }}</span></td>
+                        <td style="padding: 10px;">{{ o.comment or "—" }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="5" style="padding: 10px;">Заказов пока нет.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- 4. ПОЛЬЗОВАТЕЛИ -->
+    <section class="section">
+        <div class="section-heading">
+            <h2>👥 Зарегистрированные пользователи ({{ users|length }})</h2>
+        </div>
+        <div class="content-section" style="overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                <thead>
+                    <tr style="border-bottom: 2px solid var(--sage-300);">
+                        <th style="padding: 10px;">ID</th>
+                        <th style="padding: 10px;">Email</th>
+                        <th style="padding: 10px;">Имя</th>
+                        <th style="padding: 10px;">Телефон</th>
+                        <th style="padding: 10px;">Роль</th>
+                        <th style="padding: 10px;">Дата регистрации</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for u in users %}
+                    <tr style="border-bottom: 1px solid #eee;">
+                        <td style="padding: 10px;">{{ u.id }}</td>
+                        <td style="padding: 10px;">{{ u.email }}</td>
+                        <td style="padding: 10px;"><strong>{{ u.name }}</strong></td>
+                        <td style="padding: 10px;">{{ u.phone or "—" }}</td>
+                        <td style="padding: 10px;">
+                            {% if u.role == 'admin' %}
+                                <span style="color: #4f46e5; font-weight: bold;">ADMIN</span>
+                            {% else %}
+                                {{ u.role }}
+                            {% endif %}
+                        </td>
+                        <td style="padding: 10px;">{{ u.created_at }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+{% endblock %}
