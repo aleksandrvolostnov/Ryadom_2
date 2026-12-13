@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Админ-панель — Рядом</title>
     <style>
-        /* Сброс базовых стилей */
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -13,8 +12,6 @@
             color: #333;
             line-height: 1.5;
         }
-
-        /* Верхняя панель */
         .topbar {
             background: #1e1e2f;
             color: #fff;
@@ -35,14 +32,12 @@
         }
         .topbar a:hover { background: #4338ca; }
 
-        /* Контейнер */
         .container {
             max-width: 1200px;
             margin: 40px auto;
             padding: 0 20px;
         }
 
-        /* Карточки статистики */
         .stats-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -70,7 +65,6 @@
             line-height: 1;
         }
 
-        /* Блоки с таблицами */
         .card {
             background: #fff;
             border-radius: 12px;
@@ -93,7 +87,6 @@
             overflow-x: auto;
         }
 
-        /* Таблицы */
         table {
             width: 100%;
             border-collapse: collapse;
@@ -116,7 +109,6 @@
         tr:last-child td { border-bottom: none; }
         tr:hover { background-color: #fcfcfc; }
 
-        /* Бейджи */
         .badge {
             display: inline-block;
             padding: 4px 10px;
@@ -129,7 +121,6 @@
         .badge-admin { background: #e0e7ff; color: #3730a3; }
         .badge-user { background: #f3f4f6; color: #374151; }
 
-        /* Обрезка текста */
         .truncate {
             max-width: 350px;
             white-space: nowrap;
@@ -146,7 +137,6 @@
 </head>
 <body>
 
-    <!-- Верхняя панель -->
     <div class="topbar">
         <h1>Панель управления</h1>
         <a href="/">← Вернуться на сайт</a>
@@ -154,7 +144,6 @@
 
     <div class="container">
         
-        <!-- Блок статистики -->
         <div class="stats-grid">
             <div class="stat-card" style="border-left-color: #4f46e5;">
                 <h3>Пользователи</h3>
@@ -174,7 +163,6 @@
             </div>
         </div>
 
-        <!-- 1. ЗАЯВКИ -->
         <div class="card">
             <div class="card-header">
                 <h2>📞 Заявки на консультацию</h2>
@@ -205,7 +193,6 @@
             </div>
         </div>
 
-        <!-- 2. ВОПРОСЫ К ИИ -->
         <div class="card">
             <div class="card-header">
                 <h2>🤖 История ИИ-ассистента</h2>
@@ -248,7 +235,6 @@
             </div>
         </div>
 
-        <!-- 3. ЗАКАЗЫ -->
         <div class="card">
             <div class="card-header">
                 <h2>🛒 Заказы</h2>
@@ -284,7 +270,6 @@
             </div>
         </div>
 
-        <!-- 4. ПОЛЬЗОВАТЕЛИ -->
         <div class="card">
             <div class="card-header">
                 <h2>👥 Пользователи</h2>
