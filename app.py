@@ -420,6 +420,9 @@ def login():
         if user and check_password_hash(user["password_hash"], password):
             login_user(User(user["id"], user["email"], user["name"], user["role"]))
             flash(f"Добро пожаловать, {user['name']}!", "info")
+            # Если это админ, сразу перенаправляем в админку
+            if user["role"] == "admin":
+                return redirect(url_for("admin_dashboard"))
             return redirect(url_for("index"))
         flash("Неверный email или пароль", "error")
     return render_template("login.html")
