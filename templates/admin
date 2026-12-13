@@ -1,149 +1,167 @@
-{% extends "base.html" %}
-{% block title %}Админ-панель — {{ site_name }}{% endblock %}
-{% block content %}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Админ-панель — Рядом</title>
+    <style>
+        /* Сброс базовых стилей */
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f4f6f8;
+            color: #333;
+            line-height: 1.5;
+        }
 
-<style>
-    /* Изолированные стили для админки, чтобы они не ломали остальной сайт */
-    .admin-wrapper {
-        padding: 40px 20px;
-        background-color: #f4f6f8;
-        min-height: 100vh;
-    }
-    .admin-container {
-        max-width: 1200px;
-        margin: 0 auto;
-    }
-    .admin-header {
-        margin-bottom: 30px;
-    }
-    .admin-header h1 {
-        margin: 0 0 10px 0;
-        color: #1a1a1a;
-        font-size: 2rem;
-    }
-    .admin-header p {
-        color: #666;
-        margin: 0;
-    }
+        /* Верхняя панель */
+        .topbar {
+            background: #1e1e2f;
+            color: #fff;
+            padding: 15px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .topbar h1 { font-size: 1.2rem; font-weight: 600; }
+        .topbar a {
+            color: #fff;
+            text-decoration: none;
+            background: #4f46e5;
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            transition: background 0.2s;
+        }
+        .topbar a:hover { background: #4338ca; }
 
-    /* Карточки статистики */
-    .stats-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-        gap: 20px;
-        margin-bottom: 40px;
-    }
-    .stat-card {
-        background: #fff;
-        padding: 20px;
-        border-radius: 12px;
-        box-shadow: 0 4px 6px rgba(0,0,0,0.05);
-        border-left: 4px solid #4f46e5;
-    }
-    .stat-card h3 {
-        margin: 0 0 10px 0;
-        font-size: 0.9rem;
-        color: #666;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-    }
-    .stat-card .number {
-        font-size: 2rem;
-        font-weight: bold;
-        color: #1a1a1a;
-    }
+        /* Контейнер */
+        .container {
+            max-width: 1200px;
+            margin: 40px auto;
+            padding: 0 20px;
+        }
 
-    /* Окна (Карточки) с таблицами */
-    .admin-card {
-        background: #fff;
-        border-radius: 12px;
-        box-shadow: 0 4px 15px rgba(0,0,0,0.05);
-        margin-bottom: 30px;
-        overflow: hidden;
-    }
-    .admin-card-header {
-        padding: 20px 25px;
-        border-bottom: 1px solid #eee;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-    }
-    .admin-card-header h2 {
-        margin: 0;
-        font-size: 1.2rem;
-        color: #333;
-    }
-    .admin-card-body {
-        padding: 0;
-        overflow-x: auto;
-    }
+        /* Карточки статистики */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 40px;
+        }
+        .stat-card {
+            background: #fff;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            border-left: 5px solid #4f46e5;
+        }
+        .stat-card h3 {
+            font-size: 0.85rem;
+            color: #666;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 10px;
+        }
+        .stat-card .number {
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: #1a1a1a;
+            line-height: 1;
+        }
 
-    /* Таблицы */
-    .admin-table {
-        width: 100%;
-        border-collapse: collapse;
-        text-align: left;
-        font-size: 0.95rem;
-    }
-    .admin-table th {
-        background: #f9fafb;
-        padding: 15px 25px;
-        font-weight: 600;
-        color: #666;
-        border-bottom: 2px solid #eee;
-        white-space: nowrap;
-    }
-    .admin-table td {
-        padding: 15px 25px;
-        border-bottom: 1px solid #eee;
-        color: #333;
-        vertical-align: top;
-    }
-    .admin-table tr:last-child td {
-        border-bottom: none;
-    }
-    .admin-table tr:hover {
-        background-color: #fcfcfc;
-    }
+        /* Блоки с таблицами */
+        .card {
+            background: #fff;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            margin-bottom: 30px;
+            overflow: hidden;
+        }
+        .card-header {
+            padding: 20px 25px;
+            border-bottom: 1px solid #eaeaea;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .card-header h2 {
+            font-size: 1.2rem;
+            color: #1a1a1a;
+        }
+        .card-body {
+            overflow-x: auto;
+        }
 
-    /* Бейджи статусов */
-    .badge {
-        display: inline-block;
-        padding: 4px 10px;
-        border-radius: 20px;
-        font-size: 0.8rem;
-        font-weight: 500;
-    }
-    .badge-success { background: #d1fae5; color: #065f46; }
-    .badge-warning { background: #fef3c7; color: #92400e; }
-    .badge-admin { background: #e0e7ff; color: #3730a3; }
-    .badge-user { background: #f3f4f6; color: #374151; }
-    
-    /* Ограничение высоты для длинных текстов */
-    .text-truncate {
-        max-width: 300px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-</style>
+        /* Таблицы */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 0.95rem;
+        }
+        th {
+            background: #f9fafb;
+            padding: 15px 25px;
+            font-weight: 600;
+            color: #666;
+            border-bottom: 2px solid #eaeaea;
+            white-space: nowrap;
+        }
+        td {
+            padding: 15px 25px;
+            border-bottom: 1px solid #eaeaea;
+            vertical-align: top;
+        }
+        tr:last-child td { border-bottom: none; }
+        tr:hover { background-color: #fcfcfc; }
 
-<div class="admin-wrapper">
-    <div class="admin-container">
+        /* Бейджи */
+        .badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+        .badge-success { background: #d1fae5; color: #065f46; }
+        .badge-warning { background: #fef3c7; color: #92400e; }
+        .badge-admin { background: #e0e7ff; color: #3730a3; }
+        .badge-user { background: #f3f4f6; color: #374151; }
+
+        /* Обрезка текста */
+        .truncate {
+            max-width: 350px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
         
-        <div class="admin-header">
-            <h1>Панель управления</h1>
-            <p>Все данные, отправленные пользователями через формы сайта.</p>
-        </div>
+        .empty-state {
+            text-align: center;
+            color: #888;
+            padding: 30px;
+        }
+    </style>
+</head>
+<body>
 
-        <!-- Блок статистики (цифры сверху) -->
+    <!-- Верхняя панель -->
+    <div class="topbar">
+        <h1>Панель управления</h1>
+        <a href="/">← Вернуться на сайт</a>
+    </div>
+
+    <div class="container">
+        
+        <!-- Блок статистики -->
         <div class="stats-grid">
             <div class="stat-card" style="border-left-color: #4f46e5;">
                 <h3>Пользователи</h3>
                 <div class="number">{{ users|length }}</div>
             </div>
             <div class="stat-card" style="border-left-color: #10b981;">
-                <h3>Заявки на консультацию</h3>
+                <h3>Заявки</h3>
                 <div class="number">{{ consultations|length }}</div>
             </div>
             <div class="stat-card" style="border-left-color: #f59e0b;">
@@ -156,13 +174,13 @@
             </div>
         </div>
 
-        <!-- 1. ЗАЯВКИ НА КОНСУЛЬТАЦИЮ -->
-        <div class="admin-card">
-            <div class="admin-card-header">
+        <!-- 1. ЗАЯВКИ -->
+        <div class="card">
+            <div class="card-header">
                 <h2>📞 Заявки на консультацию</h2>
             </div>
-            <div class="admin-card-body">
-                <table class="admin-table">
+            <div class="card-body">
+                <table>
                     <thead>
                         <tr>
                             <th>Дата</th>
@@ -174,13 +192,13 @@
                     <tbody>
                         {% for c in consultations %}
                         <tr>
-                            <td style="white-space: nowrap; color: #888;">{{ c.created_at }}</td>
+                            <td style="color: #888; white-space: nowrap;">{{ c.created_at }}</td>
                             <td><strong>{{ c.name }}</strong></td>
                             <td><a href="tel:{{ c.phone }}" style="color: #4f46e5; text-decoration: none;">{{ c.phone }}</a></td>
-                            <td><div class="text-truncate" title="{{ c.message }}">{{ c.message or "—" }}</div></td>
+                            <td><div class="truncate" title="{{ c.message }}">{{ c.message or "—" }}</div></td>
                         </tr>
                         {% else %}
-                        <tr><td colspan="4" style="text-align: center; color: #888;">Заявок пока нет.</td></tr>
+                        <tr><td colspan="4" class="empty-state">Заявок пока нет.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
@@ -188,16 +206,16 @@
         </div>
 
         <!-- 2. ВОПРОСЫ К ИИ -->
-        <div class="admin-card">
-            <div class="admin-card-header">
+        <div class="card">
+            <div class="card-header">
                 <h2>🤖 История ИИ-ассистента</h2>
             </div>
-            <div class="admin-card-body">
-                <table class="admin-table">
+            <div class="card-body">
+                <table>
                     <thead>
                         <tr>
                             <th>Дата</th>
-                            <th>Юзер</th>
+                            <th>Автор</th>
                             <th>Вопрос</th>
                             <th>Ответ ИИ</th>
                         </tr>
@@ -205,25 +223,25 @@
                     <tbody>
                         {% for m in ai_messages %}
                         <tr>
-                            <td style="white-space: nowrap; color: #888;">{{ m.created_at }}</td>
+                            <td style="color: #888; white-space: nowrap;">{{ m.created_at }}</td>
                             <td>
                                 {% if m.user_id %}
-                                    <span class="badge badge-user">ID: {{ m.user_id }}</span>
+                                    <span class="badge badge-user">User #{{ m.user_id }}</span>
                                 {% else %}
                                     <span class="badge badge-warning">Аноним</span>
                                 {% endif %}
                             </td>
-                            <td><div class="text-truncate" title="{{ m.question }}">{{ m.question }}</div></td>
+                            <td><div class="truncate" title="{{ m.question }}">{{ m.question }}</div></td>
                             <td>
                                 {% if m.answer %}
-                                    <div class="text-truncate" title="{{ m.answer }}">{{ m.answer }}</div>
+                                    <div class="truncate" title="{{ m.answer }}">{{ m.answer }}</div>
                                 {% else %}
                                     <span class="badge badge-warning">Ожидает</span>
                                 {% endif %}
                             </td>
                         </tr>
                         {% else %}
-                        <tr><td colspan="4" style="text-align: center; color: #888;">Вопросов пока нет.</td></tr>
+                        <tr><td colspan="4" class="empty-state">Вопросов пока нет.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
@@ -231,12 +249,12 @@
         </div>
 
         <!-- 3. ЗАКАЗЫ -->
-        <div class="admin-card">
-            <div class="admin-card-header">
-                <h2>🛒 Оформленные заказы</h2>
+        <div class="card">
+            <div class="card-header">
+                <h2>🛒 Заказы</h2>
             </div>
-            <div class="admin-card-body">
-                <table class="admin-table">
+            <div class="card-body">
+                <table>
                     <thead>
                         <tr>
                             <th>ID / Дата</th>
@@ -256,10 +274,10 @@
                             <td>{{ o.user_id }}</td>
                             <td><strong>{{ o.total }} ₽</strong></td>
                             <td><span class="badge badge-success">{{ o.status }}</span></td>
-                            <td><div class="text-truncate" title="{{ o.comment }}">{{ o.comment or "—" }}</div></td>
+                            <td><div class="truncate" title="{{ o.comment }}">{{ o.comment or "—" }}</div></td>
                         </tr>
                         {% else %}
-                        <tr><td colspan="5" style="text-align: center; color: #888;">Заказов пока нет.</td></tr>
+                        <tr><td colspan="5" class="empty-state">Заказов пока нет.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
@@ -267,12 +285,12 @@
         </div>
 
         <!-- 4. ПОЛЬЗОВАТЕЛИ -->
-        <div class="admin-card">
-            <div class="admin-card-header">
+        <div class="card">
+            <div class="card-header">
                 <h2>👥 Пользователи</h2>
             </div>
-            <div class="admin-card-body">
-                <table class="admin-table">
+            <div class="card-body">
+                <table>
                     <thead>
                         <tr>
                             <th>ID</th>
@@ -306,5 +324,5 @@
         </div>
 
     </div>
-</div>
-{% endblock %}
+</body>
+</html>
