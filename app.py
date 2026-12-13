@@ -27,12 +27,13 @@ load_dotenv()
 # ============================================================
 app = Flask(__name__, static_folder="public", static_url_path="")
 
-["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-only-change-me")
+# ИСПРАВЛЕНА ОПЕЧАТКА (добавлено app.config)
+app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-only-change-me")
 app.config["SITE_NAME"] = os.getenv("SITE_NAME", "Рядом")
 app.config["SITE_CITY"] = os.getenv("SITE_CITY", "Москва")
 app.config["SITE_URL"] = os.getenv("SITE_URL", "http://127.0.0.1:5000").rstrip("/")
 
-# ВАЖНО ДЛЯ VERCEL: Используем /tmp для базы данных
+# Новое имя базы данных, чтобы Vercel создал её с нуля
 app.config["DATABASE"] = "/tmp/ryadom_v2.db" 
 app.config["YA_METRICA_ID"] = os.getenv("YA_METRICA_ID", "")
 
@@ -138,10 +139,9 @@ def init_db():
     """)
     conn.commit()
 
-    # Сид каталога (если пусто)
+    # Сид каталога
     if conn.execute("SELECT COUNT(*) FROM services").fetchone()[0] == 0:
         seed_data = [
-            # === ТРАНСПОРТ (10) ===
             ("transport-hearse", "transport", "Катафалк Mercedes-Benz", "Перевозка гроба, до 50 км, кондиционер", 15000, "рейс", 4.8, 24),
             ("transport-hearse-ford", "transport", "Катафалк Ford Transit", "Вместительный, до 70 км", 13000, "рейс", 4.6, 18),
             ("transport-bus-30", "transport", "Автобус для провожающих (30 мест)", "Кондиционер, микрофон", 12000, "рейс", 4.5, 22),
@@ -152,7 +152,6 @@ def init_db():
             ("transport-cargo", "transport", "Грузовой транспорт", "Перевозка венков, атрибутики", 7000, "рейс", 4.2, 8),
             ("transport-hearse-long", "transport", "Катафалк межгород", "До 300 км, сопровождение", 45000, "рейс", 4.8, 6),
             ("transport-combo", "transport", "Комплект: катафалк + автобус", "Скидка на комплект", 24000, "рейс", 4.7, 14),
-            # === ГРОБЫ И ПРИНАДЛЕЖНОСТИ (10) ===
             ("coffin-wood", "coffins", "Гроб деревянный классика", "Сосна, внутренняя отделка", 25000, "шт.", 4.7, 31),
             ("coffin-premium", "coffins", "Гроб премиум дуб", "Дуб, резьба, атлас", 85000, "шт.", 4.9, 12),
             ("coffin-lacquered", "coffins", "Гроб лакированный", "Полированное дерево", 45000, "шт.", 4.6, 19),
@@ -163,7 +162,6 @@ def init_db():
             ("coffin-cross", "coffins", "Крест на гроб", "Дерево, металл", 2000, "шт.", 4.6, 25),
             ("coffin-ribbon", "coffins", "Ленты и траурные атрибуты", "Комплект лент", 1500, "шт.", 4.2, 33),
             ("coffin-fullset", "coffins", "Полный комплект принадлежностей", "Постель, крест, ленты, подушка", 7000, "шт.", 4.7, 21),
-            # === ЦЕРЕМОНИЯ (10) ===
             ("ceremony-hall", "ceremony", "Зал прощания (2 часа)", "До 50 человек, музыка", 18000, "усл.", 4.6, 22),
             ("ceremony-hall-premium", "ceremony", "Зал прощания премиум", "До 100 человек, живой звук", 45000, "усл.", 4.8, 11),
             ("ceremony-priest", "ceremony", "Отпевание (православное)", "Священник, хор", 12000, "усл.", 4.9, 28),
@@ -174,7 +172,6 @@ def init_db():
             ("ceremony-announcement", "ceremony", "Некролог и объявления", "Публикация в СМИ", 5000, "усл.", 4.3, 12),
             ("ceremony-graveside", "ceremony", "Церемония у могилы", "Организация захоронения", 20000, "усл.", 4.7, 18),
             ("ceremony-full", "ceremony", "Полная организация церемонии", "Зал + отпевание + музыка", 55000, "усл.", 4.8, 16),
-            # === ПОМИНАЛЬНЫЕ УСЛУГИ (10) ===
             ("memorial-lunch-30", "memorial", "Поминальный обед (30 персон)", "Кафе, базовое меню", 45000, "усл.", 4.4, 15),
             ("memorial-lunch-50", "memorial", "Поминальный обед (50 персон)", "Ресторан, расширенное меню", 80000, "усл.", 4.5, 10),
             ("memorial-lunch-100", "memorial", "Поминальный обед (100 персон)", "Банкетный зал", 150000, "усл.", 4.6, 6),
@@ -185,7 +182,6 @@ def init_db():
             ("memorial-monument-premium", "memorial", "Памятник премиум", "Мрамор, индивидуальная работа", 150000, "шт.", 4.9, 5),
             ("memorial-wreath", "memorial", "Траурный венок", "Живые цветы, лента", 4000, "шт.", 4.5, 42),
             ("memorial-candles", "memorial", "Поминальные свечи и атрибуты", "Набор для поминовения", 2500, "шт.", 4.3, 29),
-            # === ДОКУМЕНТЫ (10) ===
             ("doc-death-cert", "documents", "Получение свидетельства о смерти", "Сопровождение в ЗАГС", 5000, "усл.", 4.9, 40),
             ("doc-medical", "documents", "Медицинское свидетельство", "Получение в медучреждении", 4000, "усл.", 4.8, 35),
             ("doc-burial-permit", "documents", "Разрешение на захоронение", "Оформление документов", 6000, "усл.", 4.7, 22),
@@ -196,7 +192,6 @@ def init_db():
             ("doc-inheritance", "documents", "Консультация по наследству", "Первичная консультация", 3000, "усл.", 4.4, 15),
             ("doc-insurance", "documents", "Страховые выплаты", "Помощь в получении", 6000, "усл.", 4.5, 11),
             ("doc-full-package", "documents", "Полный пакет документов", "Все документы под ключ", 25000, "усл.", 4.8, 33),
-            # === ОРГАНИЗАЦИЯ ПОД КЛЮЧ (10) ===
             ("org-full", "organization", "Организация под ключ (базовый)", "Все работы + координатор", 120000, "усл.", 4.8, 56),
             ("org-full-premium", "organization", "Организация под ключ (премиум)", "Расширенный пакет", 250000, "усл.", 4.9, 23),
             ("org-economy", "organization", "Эконом-организация", "Минимальный набор услуг", 75000, "усл.", 4.5, 41),
@@ -209,7 +204,6 @@ def init_db():
             ("org-custom", "organization", "Индивидуальный пакет", "Составляется под семью", 100000, "усл.", 4.7, 15),
         ]
         
-        # Сид пользователей (включая админа)
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
             conn.executemany(
                 "INSERT INTO users (email, password_hash, name, phone, role) VALUES (?,?,?,?,?)",
@@ -481,11 +475,12 @@ def admin_dashboard():
             ai_messages=ai_messages
         )
     except Exception as e:
-        # Если что-то сломалось, мы выведем это прямо на экран
+        # Показываем ошибку на экране, если база данных сломана
         return f"<h1>Ошибка базы данных</h1><p>Текст ошибки: {e}</p><p>Попробуйте сделать Redeploy.</p>", 500
 
+
 # ============================================================
-# CATALOG
+# CATALOG & OTHER ROUTES (без изменений)
 # ============================================================
 @app.route("/catalog")
 def catalog():
@@ -519,7 +514,6 @@ def catalog():
         current_category=category
     )
 
-
 @app.route("/service/<slug>")
 def service_detail(slug):
     conn = get_db()
@@ -534,7 +528,6 @@ def service_detail(slug):
     ).fetchall()
     conn.close()
     return render_template("service.html", service=service, reviews=reviews)
-
 
 @app.route("/review/<int:service_id>", methods=["POST"])
 @login_required
@@ -564,10 +557,6 @@ def add_review(service_id):
     flash("Спасибо за отзыв!", "info")
     return redirect(url_for("service_detail", slug=slug))
 
-
-# ============================================================
-# CART
-# ============================================================
 @app.route("/add_to_cart/<slug>", methods=["POST"])
 def add_to_cart(slug):
     conn = get_db()
@@ -580,7 +569,6 @@ def add_to_cart(slug):
     session["cart"] = cart
     flash(f"«{service['title']}» добавлен в корзину", "info")
     return redirect(request.referrer or url_for("catalog"))
-
 
 @app.route("/cart")
 def cart():
@@ -596,7 +584,6 @@ def cart():
             items.append({"service": service, "qty": qty, "subtotal": subtotal})
     conn.close()
     return render_template("cart.html", items=items, total=total)
-
 
 @app.route("/cart/update", methods=["POST"])
 def update_cart():
@@ -614,7 +601,6 @@ def update_cart():
             del cart[slug]
     session["cart"] = cart
     return redirect(url_for("cart"))
-
 
 @app.route("/checkout", methods=["POST"])
 @login_required
@@ -651,10 +637,6 @@ def checkout():
     flash(f"Заказ #{order_id} оформлен. Координатор свяжется с вами.", "info")
     return redirect(url_for("profile"))
 
-
-# ============================================================
-# AI ASSISTANT
-# ============================================================
 @app.route("/ai-assistant", methods=["GET", "POST"])
 def ai_assistant():
     messages = []
@@ -702,7 +684,6 @@ def ai_assistant():
 
     return render_template("ai_assistant.html", messages=messages)
 
-
 @app.route("/api/ai/ask", methods=["POST"])
 def api_ai_ask():
     data = request.get_json(silent=True) or {}
@@ -726,19 +707,13 @@ def api_ai_ask():
 
     return jsonify({"answer": answer})
 
-
-# ============================================================
-# LEGACY ROUTES
-# ============================================================
 @app.route("/guides")
 def guides():
     return render_template("guides.html", articles=ARTICLES)
 
-
 @app.route("/articles")
 def articles_redirect():
     return redirect(url_for("guides"), code=301)
-
 
 @app.route("/guide/<slug>")
 def guide_detail(slug):
@@ -752,7 +727,6 @@ def guide_detail(slug):
         article_description=article["description"],
         article_sections=article["sections"],
     )
-
 
 @app.route("/category/<slug>")
 def category(slug):
@@ -773,11 +747,9 @@ def category(slug):
         services=services,
     )
 
-
 @app.route("/services")
 def services_redirect():
     return redirect(url_for("catalog"), code=301)
-
 
 @app.route("/search")
 def search():
@@ -805,29 +777,21 @@ def search():
     response.headers["X-Robots-Tag"] = "noindex, follow"
     return response
 
-
 @app.route("/checklist")
 def checklist():
     return render_template("checklist.html")
-
 
 @app.route("/about")
 def about():
     return render_template("about.html")
 
-
 @app.route("/contacts")
 def contacts():
     return render_template("contacts.html")
 
-
-# ============================================================
-# EXISTING ROUTES
-# ============================================================
 @app.route("/")
 def index():
     return render_template("index.html")
-
 
 @app.route("/consultation", methods=["GET", "POST"])
 def consultation():
@@ -852,7 +816,6 @@ def consultation():
         return redirect(url_for("consultation"))
     return render_template("consultation.html")
 
-
 @app.route("/health")
 def health():
     return jsonify({
@@ -869,12 +832,10 @@ def health():
 # ============================================================
 # INIT
 # ============================================================
-# ============================================================
-# INIT
-# ============================================================
 with app.app_context():
-
     init_db()
+
+application = app
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=int(os.getenv("PORT", "5000")), debug=True)
