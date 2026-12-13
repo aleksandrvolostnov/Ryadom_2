@@ -1341,6 +1341,11 @@
     </a>
 
     {% if current_user.is_authenticated %}
+        <!-- ВОТ ЭТА СТРОКА ДОБАВЛЕНА: Ссылка на админку только для админов -->
+        {% if current_user.role == 'admin' %}
+            <a href="{{ url_for('admin_dashboard') }}" style="color: var(--clay-500); font-weight: bold;">Админ-панель</a>
+        {% endif %}
+        
         <a href="{{ url_for('profile') }}">{{ current_user.name }}</a>
         <a href="{{ url_for('logout') }}">Выйти</a>
     {% else %}
