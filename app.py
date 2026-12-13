@@ -2,6 +2,7 @@ import os
 import sys
 import sqlite3
 from datetime import datetime, timezone
+from functools import wraps
 
 from dotenv import load_dotenv
 from flask import (
@@ -208,12 +209,14 @@ def init_db():
             ("org-custom", "organization", "Индивидуальный пакет", "Составляется под семью", 100000, "усл.", 4.7, 15),
         ]
         
+        # Сид пользователей (включая админа)
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
             conn.executemany(
                 "INSERT INTO users (email, password_hash, name, phone, role) VALUES (?,?,?,?,?)",
                 [
                     ("family@test.ru", generate_password_hash("123456"), "Тестовая семья", "+79001234567", "family"),
                     ("partner@test.ru", generate_password_hash("123456"), "Тестовый партнёр", "+79007654321", "partner"),
+                    ("admin@test.ru", generate_password_hash("admin123"), "Администратор", "+79000000000", "admin"),
                 ]
             )
             conn.commit()
@@ -237,7 +240,6 @@ def ask_openrouter(question: str) -> str:
         "Authorization": f"Bearer {OPENROUTER_API_KEY}",
         "Content-Type": "application/json",
         "HTTP-Referer": app.config["SITE_URL"],
-        # Убрали X-OpenRouter-Title, чтобы избежать ошибки latin-1 codec с русскими буквами
     }
 
     payload = {
@@ -441,6 +443,41 @@ def profile():
     ).fetchall()
     conn.close()
     return render_template("profile.html", orders=orders)
+
+
+# ============================================================
+# ADMIN PANEL
+# ============================================================
+def admin_required(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if not current_user.is_authenticated or current_user.role != 'admin':
+            flash("У вас нет прав для доступа к этой странице", "error")
+            return redirect(url_for("index"))
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+@app.route("/admin")
+@login_required
+@admin_required
+def admin_dashboard():
+    conn = get_db()
+    
+    users = conn.execute("SELECT * FROM users ORDER BY created_at DESC").fetchall()
+    consultations = conn.execute("SELECT * FROM consultations ORDER BY created_at DESC").fetchall()
+    orders = conn.execute("SELECT * FROM orders ORDER BY created_at DESC").fetchall()
+    ai_messages = conn.execute("SELECT * FROM ai_messages ORDER BY created_at DESC").fetchall()
+    
+    conn.close()
+
+    return render_template(
+        "admin.html",
+        users=users,
+        consultations=consultations,
+        orders=orders,
+        ai_messages=ai_messages
+    )
 
 
 # ============================================================
@@ -828,12 +865,10 @@ def health():
 # ============================================================
 # INIT
 # ============================================================
-# Инициализация БД только если файла нет (актуально для Vercel)
 with app.app_context():
     if not os.path.exists(app.config["DATABASE"]):
         init_db()
 
-# Обязательная переменная для Vercel (WSGI)
 application = app
 
 if __name__ == "__main__":
