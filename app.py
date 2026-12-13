@@ -27,13 +27,13 @@ load_dotenv()
 # ============================================================
 app = Flask(__name__, static_folder="public", static_url_path="")
 
-app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-only-change-me")
+["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-only-change-me")
 app.config["SITE_NAME"] = os.getenv("SITE_NAME", "Рядом")
 app.config["SITE_CITY"] = os.getenv("SITE_CITY", "Москва")
 app.config["SITE_URL"] = os.getenv("SITE_URL", "http://127.0.0.1:5000").rstrip("/")
 
 # ВАЖНО ДЛЯ VERCEL: Используем /tmp для базы данных
-app.config["DATABASE"] = "/tmp/ryadom.db"
+app.config["DATABASE"] = "/tmp/ryadom_v2.db" 
 app.config["YA_METRICA_ID"] = os.getenv("YA_METRICA_ID", "")
 
 # ============================================================
@@ -465,23 +465,24 @@ def admin_required(f):
 @login_required
 @admin_required
 def admin_dashboard():
-    conn = get_db()
-    
-    users = conn.execute("SELECT * FROM users ORDER BY created_at DESC").fetchall()
-    consultations = conn.execute("SELECT * FROM consultations ORDER BY created_at DESC").fetchall()
-    orders = conn.execute("SELECT * FROM orders ORDER BY created_at DESC").fetchall()
-    ai_messages = conn.execute("SELECT * FROM ai_messages ORDER BY created_at DESC").fetchall()
-    
-    conn.close()
-
-    return render_template(
-        "admin.html",
-        users=users,
-        consultations=consultations,
-        orders=orders,
-        ai_messages=ai_messages
-    )
-
+    try:
+        conn = get_db()
+        users = conn.execute("SELECT * FROM users ORDER BY created_at DESC").fetchall()
+        consultations = conn.execute("SELECT * FROM consultations ORDER BY created_at DESC").fetchall()
+        orders = conn.execute("SELECT * FROM orders ORDER BY created_at DESC").fetchall()
+        ai_messages = conn.execute("SELECT * FROM ai_messages ORDER BY created_at DESC").fetchall()
+        conn.close()
+        
+        return render_template(
+            "admin.html",
+            users=users,
+            consultations=consultations,
+            orders=orders,
+            ai_messages=ai_messages
+        )
+    except Exception as e:
+        # Если что-то сломалось, мы выведем это прямо на экран
+        return f"<h1>Ошибка базы данных</h1><p>Текст ошибки: {e}</p><p>Попробуйте сделать Redeploy.</p>", 500
 
 # ============================================================
 # CATALOG
