@@ -241,10 +241,10 @@ def ask_openrouter(question: str) -> str:
     }
 
     # =====================================================================
-    # ШАГ 1: Генерация поисковых запросов (с защитой от сбоев)
+    # ШАГ 1: Генерация поисковых запросов (стабильная модель для JSON)
     # =====================================================================
     search_prompt_payload = {
-        "model": "qwen/qwen-2.5-72b-instruct", # Более стабильна для JSON, чем deepseek-r1
+        "model": "qwen/qwen-2.5-72b-instruct",
         "messages": [
             {
                 "role": "system",
@@ -262,71 +262,80 @@ def ask_openrouter(question: str) -> str:
     try:
         resp_search = http_requests.post(OPENROUTER_URL, headers=headers, json=search_prompt_payload, timeout=15)
         resp_search.raise_for_status()
-        
-        # Безопасное извлечение контента
         content = resp_search.json().get("choices", [{}])[0].get("message", {}).get("content", "")
         
-        if not content:
-            raise ValueError("Пустой ответ от модели")
-            
-        # Очистка от markdown и парсинг
-        clean_json = re.sub(r'^```json\s*|\s*```$', '', content.strip(), flags=re.MULTILINE).strip()
-        search_queries = json.loads(clean_json)
-        
-    except Exception as e:
-        # FALLBACK: Если ИИ сломался, генерируем запросы сами из вопроса пользователя
+        if content:
+            clean_json = re.sub(r'^```json\s*|\s*```$', '', content.strip(), flags=re.MULTILINE).strip()
+            search_queries = json.loads(clean_json)
+    except Exception:
+        pass
+
+    # Fallback: если ИИ не смог, создаём запросы сами
+    if not search_queries:
         short_q = question[:80].replace('\n', ' ')
-        search_queries = [
-            f"{short_q} коэффициенты прогноз",
-            f"{short_q} составы травмы статистика"
-        ]
+        search_queries = [f"{short_q} коэффициенты прогноз", f"{short_q} составы травмы статистика"]
 
     # =====================================================================
-    # ШАГ 2: Реальный поиск в интернете (DuckDuckGo)
+    # ШАГ 2: Максимально надёжный поиск (JSON API -> HTML Fallback)
     # =====================================================================
     search_results_text = ""
-    ddg_headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-    }
+    ua_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
 
     for q in search_queries:
+        found_data = ""
+        encoded_q = urllib.parse.quote(q)
+        
+        # Попытка 1: DuckDuckGo JSON API (чище и быстрее)
         try:
-            encoded_q = urllib.parse.quote(q)
-            url = f"https://html.duckduckgo.com/html/?q={encoded_q}"
-            resp_ddg = http_requests.get(url, headers=ddg_headers, timeout=10)
-            resp_ddg.raise_for_status()
-            
-            # Парсим сниппеты выдачи
-            snippets = re.findall(r'<a class="result__snippet[^>]*>(.*?)</a>', resp_ddg.text, re.IGNORECASE | re.DOTALL)
-            
-            if snippets:
-                clean_snippets = [re.sub(r'<[^>]+>', ' ', s).strip() for s in snippets[:3]]
-                search_results_text += f"\n--- ЗАПРОС: '{q}' ---\n" + " | ".join(clean_snippets)
-            else:
-                search_results_text += f"\n--- ЗАПРОС: '{q}' ---\n[Ничего не найдено]"
+            url_json = f"https://api.duckduckgo.com/?q={encoded_q}&format=json&no_html=1"
+            resp = http_requests.get(url_json, headers=ua_headers, timeout=5)
+            data = resp.json()
+            text = data.get("AbstractText", "") + " " + " ".join([t.get("Text", "") for t in data.get("RelatedTopics", [])[:5]])
+            if len(text) > 50:
+                found_data = text.strip()
+        except Exception:
+            pass
+
+        # Попытка 2: DuckDuckGo HTML с улучшенным парсингом (если JSON пуст)
+        if not found_data:
+            try:
+                url_html = f"https://html.duckduckgo.com/html/?q={encoded_q}"
+                resp = http_requests.get(url_html, headers=ua_headers, timeout=5)
+                # Ищем несколько вариантов классов сниппетов
+                snippets = re.findall(r'<a class="result__snippet[^>]*>(.*?)</a>', resp.text, re.IGNORECASE | re.DOTALL)
+                if not snippets:
+                    snippets = re.findall(r'<div class="result__snippet[^>]*>(.*?)</div>', resp.text, re.IGNORECASE | re.DOTALL)
                 
-        except Exception as e:
-            search_results_text += f"\n--- ЗАПРОС: '{q}' ---\n[Ошибка сети: {str(e)[:50]}]"
+                if snippets:
+                    clean = [re.sub(r'<[^>]+>', ' ', s).strip() for s in snippets[:3]]
+                    found_data = " | ".join(clean)
+            except Exception:
+                pass
+
+        search_results_text += f"\n--- ЗАПРОС: '{q}' ---\n{found_data if found_data else '[Поиск не дал результатов]'}"
 
     # =====================================================================
-    # ШАГ 3: Финальный математический анализ
+    # ШАГ 3: Финальный анализ с ЗАПРЕТОМ на бесполезные отказы
     # =====================================================================
     final_payload = {
-        "model": "qwen/qwen-2.5-72b-instruct", # Быстрая и умная модель для анализа
+        "model": "qwen/qwen-2.5-72b-instruct",
         "messages": [
             {
                 "role": "system",
                 "content": (
-                    "Ты — со-аналитик по спортивным ставкам. Пользователь — эксперт в теории игр "
-                    "(равновесие Бержа, свёртка Гермейера, векторный минимакс). НЕ объясняй ему базу.\n\n"
-                    "Ниже представлены ДАННЫЕ ИЗ ИНТЕРНЕТА. Проанализируй их и выдай ответ СТРОГО в формате:\n"
-                    "1. Сводка фактов (что найдено: коэффы, составы, метрики). Если данных мало — так и скажи.\n"
-                    "2. Оценка вероятности (твоя) vs Линия букмекера (edge/валуй).\n"
-                    "3. Рекомендация: ставить / пропустить / какой рынок.\n"
-                    "4. Размер ставки: N% банка (обоснование через дробь Келли или минимаксный риск).\n"
-                    "5. Ключевой риск: что может сломать модель (оценка худшего сценария).\n\n"
-                    "Если поиск вернул мало данных, НЕ извиняйся. Дай лучшую возможную оценку на основе того, что есть, и укажи, какие 1-2 цифры нужно добавить для точности."
+                    "Ты — со-аналитик по спортивным ставкам и эксперт в теории игр. "
+                    "Пользователь понимает математику (Келли, минимакс, равновесие Бержа). "
+                    "ГЛАВНОЕ ПРАВИЛО: ЗАПРЕЩЕНО отвечать в стиле 'данных нет, поэтому пропустите ставку, 0% банка'. "
+                    "Если поиск не вернул актуальных цифр на сегодня, ты ОБЯЗАН:\n"
+                    "1. Честно написать: 'Актуальные данные на сегодня не найдены поисковиком'.\n"
+                    "2. Построить АПРИОРНУЮ математическую модель на основе твоих общих знаний о командах (историческая сила атаки/защиты, стиль игры, типичная дисперсия).\n"
+                    "3. Записать формулу расчёта (например, дробь Келли f* = (p*K - 1)/(K - 1) или оценку минимаксного риска) с переменными (p, K), чтобы пользователь мог сам подставить актуальные коэффициенты.\n"
+                    "4. Провести качественный анализ факторов риска (бэк-ту-бэк, стиль тренеров, мотивация), даже без точных цифр.\n\n"
+                    "Структура ответа:\n"
+                    "1. Статус данных (найдено / не найдено, использована априорная модель).\n"
+                    "2. Априорная оценка вероятности и формула валуя (Edge = p * K - 1).\n"
+                    "3. Формула размера ставки (переменные для самостоятельной подстановки).\n"
+                    "4. Качественный анализ ключевых рисков (векторный минимакс худших сценариев)."
                 ),
             },
             {
