@@ -226,6 +226,10 @@ def init_db():
 # ============================================================
 # OPENROUTER HELPER
 # ============================================================
+import re
+import json
+import urllib.parse
+
 def ask_openrouter(question: str) -> str:
     if not OPENROUTER_API_KEY:
         raise RuntimeError("OPENROUTER_API_KEY не задан в .env")
@@ -236,64 +240,77 @@ def ask_openrouter(question: str) -> str:
         "HTTP-Referer": app.config["SITE_URL"],
     }
 
-    # ШАГ 1: Заставляем ИИ сформулировать поисковые запросы
+    # =====================================================================
+    # ШАГ 1: Заставляем ИИ сформулировать конкретные поисковые запросы
+    # =====================================================================
     search_prompt_payload = {
-        "model": "nvidia/nemotron-3.5-super-vl:free",
+        # Используем стабильную и мощную reasoning-модель
+        "model": "deepseek/deepseek-r1", 
         "messages": [
             {
                 "role": "system",
                 "content": (
-                    "Ты — аналитический модуль. Пользователь задал вопрос о спортивном событии. "
-                    "Твоя единственная задача сейчас: вернуть СТРОГО JSON-массив из 2-3 поисковых запросов на русском языке, "
-                    "которые нужны для сбора данных (коэффициенты, составы, травмы, xG). "
-                    "Никакого другого текста. Пример: [\"Монреаль Эдмонтон коэффициенты фонбет сегодня\", \"Монреаль Эдмонтон травмы составы xG последние 5 матчей\"]"
+                    "Ты — аналитический модуль. Сформируй СТРОГО JSON-массив из 2-3 поисковых запросов на русском языке "
+                    "для сбора данных о спортивном событии (коэффициенты, составы, травмы, xG, форма). "
+                    "Никакого другого текста, только валидный JSON. "
+                    "Пример: [\"Монреаль Эдмонтон коэффициенты фонбет сегодня\", \"Монреаль Эдмонтон травмы составы xG последние 5 матчей\"]"
                 ),
             },
             {"role": "user", "content": question},
         ],
-        "max_tokens": 200,
+        "max_tokens": 300,
     }
 
     try:
-        # Получаем поисковые запросы
         resp_search = http_requests.post(OPENROUTER_URL, headers=headers, json=search_prompt_payload, timeout=30)
+        resp_search.raise_for_status()
         search_queries_raw = resp_search.json()["choices"][0]["message"]["content"].strip()
         
-        # Очищаем от markdown-обёрток, если ИИ их добавил
-        import json, re
+        # Очищаем от markdown-обёрток (```json ... ```), если ИИ их добавил
         search_queries_raw = re.sub(r'^```json\s*|\s*```$', '', search_queries_raw, flags=re.MULTILINE).strip()
         search_queries = json.loads(search_queries_raw)
-        
     except Exception as e:
-        raise RuntimeError(f"Ошибка на этапе генерации поисковых запросов: {e}")
+        # Фоллбэк: если ИИ сломался на этом этапе, используем сам вопрос как запрос
+        search_queries = [question]
 
-    # ШАГ 2: Выполняем реальный поиск в интернете (предполагаем, что у тебя есть функция web_search или ты используешь requests к поисковику)
-    # Здесь я использую заглушку. В реальном коде замени это на свой вызов поискового API (Google, DuckDuckGo, Serper и т.д.)
+    # =====================================================================
+    # ШАГ 2: Реальный поиск в интернете (бесплатный парсинг DuckDuckGo)
+    # =====================================================================
     search_results_text = ""
     for q in search_queries:
-        # ПРИМЕР: results = web_search(query=q) 
-        # Для демонстрации используем твой доступный инструмент, если он есть в окружении, или requests к duckduckgo
-        search_results_text += f"\n--- ПОИСК ПО ЗАПРОСУ: {q} ---\n"
-        # Вставь сюда реальный вызов поиска, например:
-        # search_results_text += requests.get(f"https://html.duckduckgo.com/html/?q={q}").text[:1000] 
-        search_results_text += "[ЗДЕСЬ ДОЛЖНЫ БЫТЬ РЕАЛЬНЫЕ ДАННЫЕ ИЗ ТВОЕГО ПОИСКОВОГО API]"
+        try:
+            encoded_q = urllib.parse.quote(q)
+            ddg_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+            resp_ddg = http_requests.get(f"https://html.duckduckgo.com/html/?q={encoded_q}", headers=ddg_headers, timeout=10)
+            
+            # Простой и надёжный парсинг текстовых сниппетов выдачи
+            snippets = re.findall(r'<a class="result__snippet[^>]*>(.*?)</a>', resp_ddg.text, re.IGNORECASE | re.DOTALL)
+            clean_snippets = [re.sub(r'<[^>]+>', ' ', s).strip() for s in snippets[:3]] # Берём топ-3 результата
+            
+            search_results_text += f"\n--- ЗАПРОС: {q} ---\n" + "\n".join(clean_snippets)
+        except Exception as e:
+            search_results_text += f"\n--- ЗАПРОС: {q} ---\n[Ошибка поиска: {e}]"
 
-    # ШАГ 3: Отдаём собранные данные ИИ для финального математического анализа
+    # =====================================================================
+    # ШАГ 3: Финальный математический анализ на основе реальных данных
+    # =====================================================================
     final_payload = {
-        "model": "nvidia/nemotron-3.5-super-vl:free",
+        "model": "deepseek/deepseek-r1", # Или "qwen/qwen-2.5-72b-instruct" для большей скорости
         "messages": [
             {
                 "role": "system",
                 "content": (
-                    "Ты — со-аналитик по спортивным ставкам и эксперт в теории игр. "
-                    "НЕ объясняй базу. Пользователь знает теорию игр, минимакс и Келли. "
-                    "Ниже представлены РЕАЛЬНЫЕ данные, собранные из интернета по запросу пользователя. "
+                    "Ты — со-аналитик по спортивным ставкам. Пользователь — эксперт в теории игр "
+                    "(равновесие Бержа, свёртка Гермейера, векторный минимакс, LQ-дифференциальные игры). "
+                    "НЕ объясняй ему базовые понятия. НЕ пиши дисклеймеры про 'иллюстративный характер'.\n\n"
+                    "Ниже представлены РЕАЛЬНЫЕ данные, собранные из интернета по его запросу. "
                     "Проанализируй их и выдай ответ СТРОГО в формате:\n"
-                    "1. Сводка фактов (что удалось найти).\n"
+                    "1. Сводка фактов (что удалось найти: коэффы, составы, метрики).\n"
                     "2. Оценка вероятности (твоя) vs Линия букмекера (edge/валуй).\n"
-                    "3. Рекомендация: ставить / пропустить.\n"
-                    "4. Размер ставки: N% банка (обоснование через риск/Келли).\n"
-                    "5. Ключевой риск: что может сломать модель (оценка через векторный минимакс)."
+                    "3. Рекомендация: ставить / пропустить / какой рынок.\n"
+                    "4. Размер ставки: N% банка (обоснование через дробь Келли или минимаксный риск).\n"
+                    "5. Ключевой риск: что может сломать модель (оценка худшего сценария через векторный минимакс).\n\n"
+                    "Если данных критически не хватает, прямо укажи это в п.1, но всё равно дай лучшую возможную оценку риска на основе того, что есть."
                 ),
             },
             {
@@ -301,20 +318,20 @@ def ask_openrouter(question: str) -> str:
                 "content": f"Исходный вопрос: {question}\n\nСОБРАННЫЕ ДАННЫЕ ИЗ ИНТЕРНЕТА:\n{search_results_text}"
             },
         ],
-        "max_tokens": 2000,
-        "reasoning": {"enabled": True}
+        "max_tokens": 2500,
     }
 
     try:
         resp = http_requests.post(OPENROUTER_URL, headers=headers, json=final_payload, timeout=90)
+        resp.raise_for_status()
+        data = resp.json()
     except http_requests.exceptions.RequestException as e:
         raise RuntimeError(f"Сетевая ошибка при финальном обращении к ИИ: {e}")
 
     if resp.status_code == 429:
-        raise RuntimeError("Слишком много запросов к ИИ")
+        raise RuntimeError("Слишком много запросов к ИИ, попробуйте через минуту")
         
-    data = resp.json()
-    if resp.status_code != 200 or "choices" not in data:
+    if "choices" not in data:
         err = data.get("error") or {}
         msg = err.get("message") if isinstance(err, dict) else str(err)
         raise RuntimeError(msg or "AI временно недоступен")
