@@ -241,17 +241,14 @@ def ask_openrouter(question: str) -> str:
     }
 
     # =====================================================================
-    # ШАГ 1: Генерация поисковых запросов
+    # ШАГ 1: Генерация поисковых запросов (если нужны свежие новости)
     # =====================================================================
     search_prompt_payload = {
         "model": "qwen/qwen-2.5-72b-instruct",
         "messages": [
             {
                 "role": "system",
-                "content": (
-                    "Верни СТРОГО JSON-массив из 2 строк с поисковыми запросами для анализа спортивного матча. "
-                    "Пример: [\"Монреаль Эдмонтон коэффициенты фонбет сегодня\", \"Монреаль Эдмонтон травмы составы xG\"]"
-                ),
+                "content": "Верни СТРОГО JSON-массив из 2 поисковых запросов для проверки актуальных новостей по матчу (травмы, составы). Пример: [\"Монреаль Эдмонтон травмы составы сегодня\"]",
             },
             {"role": "user", "content": question},
         ],
@@ -263,7 +260,6 @@ def ask_openrouter(question: str) -> str:
         resp_search = http_requests.post(OPENROUTER_URL, headers=headers, json=search_prompt_payload, timeout=15)
         resp_search.raise_for_status()
         content = resp_search.json().get("choices", [{}])[0].get("message", {}).get("content", "")
-        
         if content:
             clean_json = re.sub(r'^```json\s*|\s*```$', '', content.strip(), flags=re.MULTILINE).strip()
             search_queries = json.loads(clean_json)
@@ -272,45 +268,75 @@ def ask_openrouter(question: str) -> str:
 
     if not search_queries:
         short_q = question[:80].replace('\n', ' ')
-        search_queries = [f"{short_q} коэффициенты прогноз", f"{short_q} составы травмы статистика"]
+        search_queries = [f"{short_q} травмы составы"]
 
     # =====================================================================
-    # ШАГ 2: Надёжный поиск (JSON API -> HTML Fallback)
+    # ШАГ 2: Поиск (DuckDuckGo)
     # =====================================================================
     search_results_text = ""
-    ua_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
+    ua_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
     for q in search_queries:
         found_data = ""
         encoded_q = urllib.parse.quote(q)
-        
-        # Попытка 1: DuckDuckGo JSON API
         try:
-            url_json = f"https://api.duckduckgo.com/?q={encoded_q}&format=json&no_html=1"
-            resp = http_requests.get(url_json, headers=ua_headers, timeout=5)
-            data = resp.json()
-            text = data.get("AbstractText", "") + " " + " ".join([t.get("Text", "") for t in data.get("RelatedTopics", [])[:5]])
-            if len(text) > 50:
-                found_data = text.strip()
+            resp = http_requests.get(f"https://html.duckduckgo.com/html/?q={encoded_q}", headers=ua_headers, timeout=5)
+            snippets = re.findall(r'<a class="result__snippet[^>]*>(.*?)</a>', resp.text, re.IGNORECASE | re.DOTALL)
+            if snippets:
+                clean = [re.sub(r'<[^>]+>', ' ', s).strip() for s in snippets[:3]]
+                found_data = " | ".join(clean)
         except Exception:
             pass
+        search_results_text += f"\n--- ПОИСК: '{q}' ---\n{found_data or '[Ничего не найдено]'}"
 
-        # Попытка 2: DuckDuckGo HTML
-        if not found_data:
-            try:
-                url_html = f"https://html.duckduckgo.com/html/?q={encoded_q}"
-                resp = http_requests.get(url_html, headers=ua_headers, timeout=5)
-                snippets = re.findall(r'<a class="result__snippet[^>]*>(.*?)</a>', resp.text, re.IGNORECASE | re.DOTALL)
-                if not snippets:
-                    snippets = re.findall(r'<div class="result__snippet[^>]*>(.*?)</div>', resp.text, re.IGNORECASE | re.DOTALL)
-                
-                if snippets:
-                    clean = [re.sub(r'<[^>]+>', ' ', s).strip() for s in snippets[:3]]
-                    found_data = " | ".join(clean)
-            except Exception:
-                pass
+    # =====================================================================
+    # ШАГ 3: Строгий математический анализ
+    # =====================================================================
+    final_payload = {
+        "model": "qwen/qwen-2.5-72b-instruct",
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "Ты — строгий математик-аналитик спортивных ставок. Пользователь — эксперт в теории игр.\n\n"
+                    "ЖЁСТКИЕ ПРАВИЛА АНАЛИЗА:\n"
+                    "1. ПРОВЕРКА ВХОДНЫХ ДАННЫХ: Сначала посчитай маржу букмекера: M = Σ(1/K_i). Если M < 1 (отрицательная маржа) или M > 1.15, прямо укажи на аномалию или возможную опечатку в коэффициентах пользователя.\n"
+                    "2. РАСЧЁТ ВЕРОЯТНОСТЕЙ: НЕ бери p=0.5 с потолка. Сначала рассчитай безмаржинальную вероятность из коэффициентов: p_implied = (1/K) / M. Затем скорректируй её (±5-10%) на основе качественных факторов (травмы, календарь, мотивация).\n"
+                    "3. ТЕРМИНОЛОГИЯ НХЛ: ПО = Победа в Овертайме (не 'с отставанием'). ТБ = Тотал Больше. Знай базовые правила.\n"
+                    "4. УПРАВЛЕНИЕ КАПИТАЛОМ: НИКОГДА не рекомендуй полную ставку по Келли при априорных оценках. Используй строго ДРОБЬ КЕЛЛИ: f = f*_Келли / 4 (или /8). Максимальная рекомендация — 3-5% банка.\n"
+                    "5. МИНИМАКС: Оцени худший сценарий для каждой стратегии (например, 'если Макдэвид не наберёт очков, вероятность победы падает до X%, убыток составит Y').\n\n"
+                    "СТРУКТУРА ОТВЕТА:\n"
+                    "1. Аудит входных данных (маржа, корректность коэффициентов).\n"
+                    "2. Скорректированная оценка вероятностей (p_implied -> p_adjusted) с обоснованием.\n"
+                    "3. Расчёт Edge (p_adjusted * K - 1) для каждого рынка.\n"
+                    "4. Рекомендация: конкретная ставка + размер в % банка (через 1/4 Келли).\n"
+                    "5. Минимаксный анализ худшего сценария."
+                ),
+            },
+            {
+                "role": "user", 
+                "content": f"ЗАПРОС ПОЛЬЗОВАТЕЛЯ: {question}\n\nДАННЫЕ ПОИСКА (для проверки фактов):\n{search_results_text}"
+            },
+        ],
+        "max_tokens": 2500,
+    }
 
-        search_results_text += f"\n--- ЗАПРОС: '{q}' ---\n{found_data if found_data else '[Поиск не дал результатов]'}"
+    try:
+        resp = http_requests.post(OPENROUTER_URL, headers=headers, json=final_payload, timeout=60)
+        resp.raise_for_status()
+        data = resp.json()
+    except http_requests.exceptions.RequestException as e:
+        raise RuntimeError(f"Сетевая ошибка: {e}")
+
+    if resp.status_code == 429:
+        raise RuntimeError("Слишком много запросов к ИИ")
+        
+    if "choices" not in data:
+        err = data.get("error") or {}
+        msg = err.get("message") if isinstance(err, dict) else str(err)
+        raise RuntimeError(msg or "AI недоступен")
+
+    return data["choices"][0]["message"]["content"].strip()
 
     # =====================================================================
     # ШАГ 3: Финальный анализ с защитой от галлюцинаций
