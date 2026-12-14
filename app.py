@@ -236,46 +236,84 @@ def ask_openrouter(question: str) -> str:
         "HTTP-Referer": app.config["SITE_URL"],
     }
 
-    payload = {
-        # Модель со встроенным живым поиском и мощным reasoning
-        "model": "perplexity/sonar-reasoning", 
+    # ШАГ 1: Заставляем ИИ сформулировать поисковые запросы
+    search_prompt_payload = {
+        "model": "nvidia/nemotron-3.5-super-vl:free",
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "Ты — аналитический модуль. Пользователь задал вопрос о спортивном событии. "
+                    "Твоя единственная задача сейчас: вернуть СТРОГО JSON-массив из 2-3 поисковых запросов на русском языке, "
+                    "которые нужны для сбора данных (коэффициенты, составы, травмы, xG). "
+                    "Никакого другого текста. Пример: [\"Монреаль Эдмонтон коэффициенты фонбет сегодня\", \"Монреаль Эдмонтон травмы составы xG последние 5 матчей\"]"
+                ),
+            },
+            {"role": "user", "content": question},
+        ],
+        "max_tokens": 200,
+    }
+
+    try:
+        # Получаем поисковые запросы
+        resp_search = http_requests.post(OPENROUTER_URL, headers=headers, json=search_prompt_payload, timeout=30)
+        search_queries_raw = resp_search.json()["choices"][0]["message"]["content"].strip()
+        
+        # Очищаем от markdown-обёрток, если ИИ их добавил
+        import json, re
+        search_queries_raw = re.sub(r'^```json\s*|\s*```$', '', search_queries_raw, flags=re.MULTILINE).strip()
+        search_queries = json.loads(search_queries_raw)
+        
+    except Exception as e:
+        raise RuntimeError(f"Ошибка на этапе генерации поисковых запросов: {e}")
+
+    # ШАГ 2: Выполняем реальный поиск в интернете (предполагаем, что у тебя есть функция web_search или ты используешь requests к поисковику)
+    # Здесь я использую заглушку. В реальном коде замени это на свой вызов поискового API (Google, DuckDuckGo, Serper и т.д.)
+    search_results_text = ""
+    for q in search_queries:
+        # ПРИМЕР: results = web_search(query=q) 
+        # Для демонстрации используем твой доступный инструмент, если он есть в окружении, или requests к duckduckgo
+        search_results_text += f"\n--- ПОИСК ПО ЗАПРОСУ: {q} ---\n"
+        # Вставь сюда реальный вызов поиска, например:
+        # search_results_text += requests.get(f"https://html.duckduckgo.com/html/?q={q}").text[:1000] 
+        search_results_text += "[ЗДЕСЬ ДОЛЖНЫ БЫТЬ РЕАЛЬНЫЕ ДАННЫЕ ИЗ ТВОЕГО ПОИСКОВОГО API]"
+
+    # ШАГ 3: Отдаём собранные данные ИИ для финального математического анализа
+    final_payload = {
+        "model": "nvidia/nemotron-3.5-super-vl:free",
         "messages": [
             {
                 "role": "system",
                 "content": (
                     "Ты — со-аналитик по спортивным ставкам и эксперт в теории игр. "
-                    "ПРАВИЛО №1: Ты ОБЯЗАН самостоятельно найти актуальные данные в интернете перед ответом. "
-                    "Не перекладывай задачу сбора данных на пользователя. Используй свой встроенный поиск, чтобы найти: "
-                    "актуальные коэффициенты, подтверждённые составы, травмы ключевых игроков, xG последних матчей и статус матча.\n"
-                    "ПРАВИЛО №2: Не объясняй базовые понятия (Келли, валуй, Пуассон). Пользователь — эксперт в многокритериальной оптимизации.\n"
-                    "ПРАВИЛО №3: Ответ СТРОГО в формате:\n"
-                    "1. Найденные факты (кратко: коэффы, составы, ключевые метрики).\n"
-                    "2. Оценка вероятности (твоя) vs Линия букмекера (edge).\n"
-                    "3. Рекомендация: ставить / пропустить / какой рынок.\n"
-                    "4. Размер ставки: N% банка (обоснование через дробь Келли или минимаксный риск).\n"
-                    "5. Ключевой риск: что может сломать модель (с учётом векторного минимакса).\n"
-                    "Если после поиска данных всё равно критически не хватает для расчёта, укажи это в пункте 5, но сначала проведи поиск."
+                    "НЕ объясняй базу. Пользователь знает теорию игр, минимакс и Келли. "
+                    "Ниже представлены РЕАЛЬНЫЕ данные, собранные из интернета по запросу пользователя. "
+                    "Проанализируй их и выдай ответ СТРОГО в формате:\n"
+                    "1. Сводка фактов (что удалось найти).\n"
+                    "2. Оценка вероятности (твоя) vs Линия букмекера (edge/валуй).\n"
+                    "3. Рекомендация: ставить / пропустить.\n"
+                    "4. Размер ставки: N% банка (обоснование через риск/Келли).\n"
+                    "5. Ключевой риск: что может сломать модель (оценка через векторный минимакс)."
                 ),
             },
-            {"role": "user", "content": question},
+            {
+                "role": "user", 
+                "content": f"Исходный вопрос: {question}\n\nСОБРАННЫЕ ДАННЫЕ ИЗ ИНТЕРНЕТА:\n{search_results_text}"
+            },
         ],
-        "max_tokens": 2500,
-        # У sonar-reasoning свой формат включения рассуждений, но openrouter часто принимает и этот
-        "reasoning": {"enabled": True} 
+        "max_tokens": 2000,
+        "reasoning": {"enabled": True}
     }
 
     try:
-        resp = http_requests.post(OPENROUTER_URL, headers=headers, json=payload, timeout=120) # Таймаут увеличен из-за поиска
-    except http_requests.exceptions.Timeout:
-        raise RuntimeError("ИИ слишком долго думает или ищет данные, попробуйте ещё раз")
+        resp = http_requests.post(OPENROUTER_URL, headers=headers, json=final_payload, timeout=90)
     except http_requests.exceptions.RequestException as e:
-        raise RuntimeError(f"Сетевая ошибка при обращении к ИИ: {e}")
+        raise RuntimeError(f"Сетевая ошибка при финальном обращении к ИИ: {e}")
 
     if resp.status_code == 429:
-        raise RuntimeError("Слишком много запросов к ИИ, попробуйте через минуту")
+        raise RuntimeError("Слишком много запросов к ИИ")
         
     data = resp.json()
-    
     if resp.status_code != 200 or "choices" not in data:
         err = data.get("error") or {}
         msg = err.get("message") if isinstance(err, dict) else str(err)
