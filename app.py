@@ -237,92 +237,108 @@ def ask_openrouter(question: str) -> str:
     headers = {
         "Authorization": f"Bearer {OPENROUTER_API_KEY}",
         "Content-Type": "application/json",
-        "HTTP-Referer": app.config["SITE_URL"],
+        "HTTP-Referer": app.config.get("SITE_URL", "http://localhost"),
     }
 
     # =====================================================================
-    # ШАГ 1: Заставляем ИИ сформулировать конкретные поисковые запросы
+    # ШАГ 1: Генерация поисковых запросов (с защитой от сбоев)
     # =====================================================================
     search_prompt_payload = {
-        # Используем стабильную и мощную reasoning-модель
-        "model": "deepseek/deepseek-r1", 
+        "model": "qwen/qwen-2.5-72b-instruct", # Более стабильна для JSON, чем deepseek-r1
         "messages": [
             {
                 "role": "system",
                 "content": (
-                    "Ты — аналитический модуль. Сформируй СТРОГО JSON-массив из 2-3 поисковых запросов на русском языке "
-                    "для сбора данных о спортивном событии (коэффициенты, составы, травмы, xG, форма). "
-                    "Никакого другого текста, только валидный JSON. "
-                    "Пример: [\"Монреаль Эдмонтон коэффициенты фонбет сегодня\", \"Монреаль Эдмонтон травмы составы xG последние 5 матчей\"]"
+                    "Верни СТРОГО JSON-массив из 2 строк с поисковыми запросами для анализа спортивного матча. "
+                    "Пример: [\"Монреаль Эдмонтон коэффициенты фонбет сегодня\", \"Монреаль Эдмонтон травмы составы xG\"]"
                 ),
             },
             {"role": "user", "content": question},
         ],
-        "max_tokens": 300,
+        "max_tokens": 150,
     }
 
+    search_queries = []
     try:
-        resp_search = http_requests.post(OPENROUTER_URL, headers=headers, json=search_prompt_payload, timeout=30)
+        resp_search = http_requests.post(OPENROUTER_URL, headers=headers, json=search_prompt_payload, timeout=15)
         resp_search.raise_for_status()
-        search_queries_raw = resp_search.json()["choices"][0]["message"]["content"].strip()
         
-        # Очищаем от markdown-обёрток (```json ... ```), если ИИ их добавил
-        search_queries_raw = re.sub(r'^```json\s*|\s*```$', '', search_queries_raw, flags=re.MULTILINE).strip()
-        search_queries = json.loads(search_queries_raw)
+        # Безопасное извлечение контента
+        content = resp_search.json().get("choices", [{}])[0].get("message", {}).get("content", "")
+        
+        if not content:
+            raise ValueError("Пустой ответ от модели")
+            
+        # Очистка от markdown и парсинг
+        clean_json = re.sub(r'^```json\s*|\s*```$', '', content.strip(), flags=re.MULTILINE).strip()
+        search_queries = json.loads(clean_json)
+        
     except Exception as e:
-        # Фоллбэк: если ИИ сломался на этом этапе, используем сам вопрос как запрос
-        search_queries = [question]
+        # FALLBACK: Если ИИ сломался, генерируем запросы сами из вопроса пользователя
+        short_q = question[:80].replace('\n', ' ')
+        search_queries = [
+            f"{short_q} коэффициенты прогноз",
+            f"{short_q} составы травмы статистика"
+        ]
 
     # =====================================================================
-    # ШАГ 2: Реальный поиск в интернете (бесплатный парсинг DuckDuckGo)
+    # ШАГ 2: Реальный поиск в интернете (DuckDuckGo)
     # =====================================================================
     search_results_text = ""
+    ddg_headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+    }
+
     for q in search_queries:
         try:
             encoded_q = urllib.parse.quote(q)
-            ddg_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-            resp_ddg = http_requests.get(f"https://html.duckduckgo.com/html/?q={encoded_q}", headers=ddg_headers, timeout=10)
+            url = f"https://html.duckduckgo.com/html/?q={encoded_q}"
+            resp_ddg = http_requests.get(url, headers=ddg_headers, timeout=10)
+            resp_ddg.raise_for_status()
             
-            # Простой и надёжный парсинг текстовых сниппетов выдачи
+            # Парсим сниппеты выдачи
             snippets = re.findall(r'<a class="result__snippet[^>]*>(.*?)</a>', resp_ddg.text, re.IGNORECASE | re.DOTALL)
-            clean_snippets = [re.sub(r'<[^>]+>', ' ', s).strip() for s in snippets[:3]] # Берём топ-3 результата
             
-            search_results_text += f"\n--- ЗАПРОС: {q} ---\n" + "\n".join(clean_snippets)
+            if snippets:
+                clean_snippets = [re.sub(r'<[^>]+>', ' ', s).strip() for s in snippets[:3]]
+                search_results_text += f"\n--- ЗАПРОС: '{q}' ---\n" + " | ".join(clean_snippets)
+            else:
+                search_results_text += f"\n--- ЗАПРОС: '{q}' ---\n[Ничего не найдено]"
+                
         except Exception as e:
-            search_results_text += f"\n--- ЗАПРОС: {q} ---\n[Ошибка поиска: {e}]"
+            search_results_text += f"\n--- ЗАПРОС: '{q}' ---\n[Ошибка сети: {str(e)[:50]}]"
 
     # =====================================================================
-    # ШАГ 3: Финальный математический анализ на основе реальных данных
+    # ШАГ 3: Финальный математический анализ
     # =====================================================================
     final_payload = {
-        "model": "deepseek/deepseek-r1", # Или "qwen/qwen-2.5-72b-instruct" для большей скорости
+        "model": "qwen/qwen-2.5-72b-instruct", # Быстрая и умная модель для анализа
         "messages": [
             {
                 "role": "system",
                 "content": (
                     "Ты — со-аналитик по спортивным ставкам. Пользователь — эксперт в теории игр "
-                    "(равновесие Бержа, свёртка Гермейера, векторный минимакс, LQ-дифференциальные игры). "
-                    "НЕ объясняй ему базовые понятия. НЕ пиши дисклеймеры про 'иллюстративный характер'.\n\n"
-                    "Ниже представлены РЕАЛЬНЫЕ данные, собранные из интернета по его запросу. "
-                    "Проанализируй их и выдай ответ СТРОГО в формате:\n"
-                    "1. Сводка фактов (что удалось найти: коэффы, составы, метрики).\n"
+                    "(равновесие Бержа, свёртка Гермейера, векторный минимакс). НЕ объясняй ему базу.\n\n"
+                    "Ниже представлены ДАННЫЕ ИЗ ИНТЕРНЕТА. Проанализируй их и выдай ответ СТРОГО в формате:\n"
+                    "1. Сводка фактов (что найдено: коэффы, составы, метрики). Если данных мало — так и скажи.\n"
                     "2. Оценка вероятности (твоя) vs Линия букмекера (edge/валуй).\n"
                     "3. Рекомендация: ставить / пропустить / какой рынок.\n"
                     "4. Размер ставки: N% банка (обоснование через дробь Келли или минимаксный риск).\n"
-                    "5. Ключевой риск: что может сломать модель (оценка худшего сценария через векторный минимакс).\n\n"
-                    "Если данных критически не хватает, прямо укажи это в п.1, но всё равно дай лучшую возможную оценку риска на основе того, что есть."
+                    "5. Ключевой риск: что может сломать модель (оценка худшего сценария).\n\n"
+                    "Если поиск вернул мало данных, НЕ извиняйся. Дай лучшую возможную оценку на основе того, что есть, и укажи, какие 1-2 цифры нужно добавить для точности."
                 ),
             },
             {
                 "role": "user", 
-                "content": f"Исходный вопрос: {question}\n\nСОБРАННЫЕ ДАННЫЕ ИЗ ИНТЕРНЕТА:\n{search_results_text}"
+                "content": f"Исходный вопрос: {question}\n\nДАННЫЕ ИЗ ИНТЕРНЕТА:\n{search_results_text}"
             },
         ],
-        "max_tokens": 2500,
+        "max_tokens": 2000,
     }
 
     try:
-        resp = http_requests.post(OPENROUTER_URL, headers=headers, json=final_payload, timeout=90)
+        resp = http_requests.post(OPENROUTER_URL, headers=headers, json=final_payload, timeout=60)
         resp.raise_for_status()
         data = resp.json()
     except http_requests.exceptions.RequestException as e:
